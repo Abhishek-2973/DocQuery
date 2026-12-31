@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# DocQuery
 
-## Getting Started
+Upload PDFs, ask questions, and get answers based on those documents, with file and page citations.
 
-First, run the development server:
+## Features
+- PDF upload (max 4 MB), processing status, delete
+- Page-aware chunking (800 characters, 150 overlap)
+- Hybrid search: pgvector + PostgreSQL full-text search, merged with Reciprocal Rank Fusion
+- Streaming answers with clickable citations
+- Says when the answer is not in the documents
+- Follow-up questions
+- Per-visitor document isolation and rate limiting
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Tech stack
+Next.js, TypeScript, Tailwind CSS, PostgreSQL + pgvector, Drizzle ORM, Gemini API, unpdf, Vercel, Neon.
+
+## Architecture
+```mermaid
+flowchart LR
+  subgraph Upload
+    A[PDF] --> B[Extract pages] --> C[Chunk] --> D[Embed] --> E[(PostgreSQL)]
+  end
+  subgraph Ask
+    Q[Question] --> R[Rewrite follow-up] --> V[Vector search]
+    R --> K[Full-text search]
+    V --> F[Rank fusion]
+    K --> F
+    F --> G[Gemini] --> S[Streamed answer + sources]
+  end
+  E --> V
+  E --> K
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Folder structure
+```
+app/            page and API routes
+components/     three panels and the chat hook
+lib/            RAG pipeline (pdf, chunk, gemini, search, rrf, prompt, ingest)
+lib/db/         Drizzle schema and connection
+db/setup.sql    tables and indexes
+scripts/        database setup and evaluation
+eval/           test document, questions, results
+tests/          unit tests
+```
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Local setup
+1. `npm install`
+2. Copy `.env.example` to `.env` and fill it in.
+3. `npm run db:setup` (enables pgvector and creates tables)
+4. `npm run dev` and open http://localhost:3000
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Environment variables
+See `.env.example`.
 
-## Learn More
+## Evaluation
+`npm run eval` compares vector-only and hybrid retrieval and writes `eval/results.md`.
+The built-in test set is small (12 one-chunk pages, 12 questions), so it is a basic check, not a benchmark.
 
-To learn more about Next.js, take a look at the following resources:
+Results: not yet measured. Replace this line with the contents of `eval/results.md`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Limitations
+- No OCR, so scanned PDFs fail. Tables and columns may extract badly.
+- Chunks never cross pages, so a sentence split across pages is separated.
+- Full-text search is configured for English.
+- Citations are produced by the model. They point to real retrieved text, but are not automatically verified.
+- "Not found" behavior depends on the model following the prompt.
+- Prompt injection from document text is reduced, not prevented.
+- Clearing cookies loses access to your documents. Old data is not automatically deleted.
+- Chat history is lost on reload.
+- Processing runs inside one serverless function, so very slow or rate-limited uploads can time out.
+- Document text is sent to Google. Do not upload private documents. Check Google's free-tier data terms.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Future improvements
+OCR, a job queue, user accounts, reranking, automatic cleanup, a larger evaluation set, answer-quality evaluation.
